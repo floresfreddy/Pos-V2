@@ -58,6 +58,13 @@ contextBridge.exposeInMainWorld('api', {
     analyzeImage: (imageData) => ipcRenderer.invoke('ai:analyze-image', imageData)
   },
 
+  // Image API
+  image: {
+    save: (base64Data, filename) => ipcRenderer.invoke('image:save', base64Data, filename),
+    getPath: (relativePath) => ipcRenderer.invoke('image:get-path', relativePath),
+    delete: (relativePath) => ipcRenderer.invoke('image:delete', relativePath)
+  },
+
   // Navigation
   navigate: (page) => ipcRenderer.send('navigate', page),
   onNavigate: (callback) => ipcRenderer.on('navigate', (event, page) => callback(page))

@@ -4,6 +4,9 @@ class TicketManager {
     this.currentTicket = null;
     this.selectedCustomer = null;
     this.items = [];
+    this.cameraActive = false;
+    this.capturedImageData = null;
+    this.currentImagePath = null;
   }
 
   async init() {
@@ -166,7 +169,26 @@ class TicketManager {
 
       <div class="card">
         <h2 class="card-title">Add Item</h2>
-        <p class="mb-20">Note: Camera and AI integration coming soon. Use manual entry for now.</p>
+        <div class="camera-section mb-20">
+          <div class="flex-between mb-20">
+            <h3>Camera Capture</h3>
+            <div class="flex-gap">
+              <button type="button" class="btn btn-secondary" id="toggle-camera-btn" onclick="ticketManager.toggleCamera()">Start Camera</button>
+              <button type="button" class="btn" id="capture-btn" onclick="ticketManager.captureImage()" disabled>Capture Image</button>
+            </div>
+          </div>
+          <div class="camera-preview-container" id="camera-container" style="display: none;">
+            <video id="camera-preview" autoplay playsinline style="width: 100%; max-height: 400px; background: #000; border-radius: 8px;"></video>
+          </div>
+          <div id="captured-image-container" style="display: none;">
+            <img id="captured-image" style="width: 100%; max-height: 400px; border-radius: 8px;" />
+            <div class="mt-20 flex-gap">
+              <button type="button" class="btn btn-secondary" onclick="ticketManager.retakeImage()">Retake</button>
+              <button type="button" class="btn" onclick="ticketManager.useImage()">Use This Image</button>
+            </div>
+          </div>
+        </div>
+        <p class="mb-20"><strong>Note:</strong> AI identification coming soon. Manual entry for now.</p>
         <form id="item-form">
           <div class="form-group">
             <label class="form-label">Clothing Type</label>
@@ -258,15 +280,17 @@ class TicketManager {
       pattern,
       material,
       notes,
-      price
+      price,
+      imageUrl: this.currentImagePath || null
     };
 
     try {
       const item = await window.api.tickets.addItem(itemData);
       this.items.push(item);
 
-      // Clear form
+      // Clear form and image path
       document.getElementById('item-form').reset();
+      this.currentImagePath = null;
 
       this.renderItems();
       this.updateTotal();
@@ -371,7 +395,120 @@ class TicketManager {
       await window.api.tickets.deleteItem(item.id);
     }
 
+    // Stop camera if active
+    if (this.cameraActive) {
+      window.cameraManager.stopCamera();
+    }
+
     app.navigate('home');
+  }
+
+  async toggleCamera() {
+    const toggleBtn = document.getElementById('toggle-camera-btn');
+    const captureBtn = document.getElementById('capture-btn');
+    const cameraContainer = document.getElementById('camera-container');
+    const videoElement = document.getElementById('camera-preview');
+
+    if (this.cameraActive) {
+      // Stop camera
+      window.cameraManager.stopCamera();
+      this.cameraActive = false;
+      toggleBtn.textContent = 'Start Camera';
+      captureBtn.disabled = true;
+      cameraContainer.style.display = 'none';
+    } else {
+      // Start camera
+      try {
+        // Get saved camera device from settings
+        const savedDeviceId = await window.api.settings.get('device.camera');
+
+        const stream = await window.cameraManager.startCamera(savedDeviceId);
+        videoElement.srcObject = stream;
+        window.cameraManager.attachToVideo(videoElement);
+
+        this.cameraActive = true;
+        toggleBtn.textContent = 'Stop Camera';
+        captureBtn.disabled = false;
+        cameraContainer.style.display = 'block';
+
+        // Hide captured image if showing
+        const capturedContainer = document.getElementById('captured-image-container');
+        if (capturedContainer) {
+          capturedContainer.style.display = 'none';
+        }
+      } catch (error) {
+        console.error('Error starting camera:', error);
+        alert('Failed to start camera: ' + error.message);
+      }
+    }
+  }
+
+  async captureImage() {
+    try {
+      const imageData = await window.cameraManager.captureImage();
+      this.capturedImageData = imageData;
+
+      // Show captured image
+      const capturedImg = document.getElementById('captured-image');
+      const capturedContainer = document.getElementById('captured-image-container');
+      const cameraContainer = document.getElementById('camera-container');
+
+      capturedImg.src = imageData.dataUrl;
+      capturedContainer.style.display = 'block';
+      cameraContainer.style.display = 'none';
+
+      // Stop camera
+      window.cameraManager.stopCamera();
+      this.cameraActive = false;
+      document.getElementById('toggle-camera-btn').textContent = 'Start Camera';
+      document.getElementById('capture-btn').disabled = true;
+
+      console.log('Image captured successfully');
+    } catch (error) {
+      console.error('Error capturing image:', error);
+      alert('Failed to capture image');
+    }
+  }
+
+  retakeImage() {
+    this.capturedImageData = null;
+    const capturedContainer = document.getElementById('captured-image-container');
+    capturedContainer.style.display = 'none';
+
+    // Restart camera
+    this.toggleCamera();
+  }
+
+  async useImage() {
+    if (!this.capturedImageData) {
+      alert('No image captured');
+      return;
+    }
+
+    try {
+      // Save image to filesystem
+      const imagePath = await window.api.image.save(this.capturedImageData.dataUrl);
+      console.log('Image saved to:', imagePath);
+
+      // Store image path for later use when adding item
+      this.currentImagePath = imagePath;
+
+      // Hide the captured image container
+      const capturedContainer = document.getElementById('captured-image-container');
+      capturedContainer.style.display = 'none';
+
+      alert('Image saved! AI analysis coming soon. Please enter item details manually.');
+
+      // TODO: Trigger AI analysis here
+      // const aiResults = await window.api.ai.analyzeImage(this.capturedImageData);
+      // Pre-fill form fields with AI results
+      // document.getElementById('item-type').value = aiResults.type;
+      // document.getElementById('item-color').value = aiResults.color;
+      // document.getElementById('item-pattern').value = aiResults.pattern;
+    } catch (error) {
+      console.error('Error saving image:', error);
+      alert('Failed to save image: ' + error.message);
+    }
   }
 }
 

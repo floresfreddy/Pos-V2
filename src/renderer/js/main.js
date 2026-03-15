@@ -159,6 +159,19 @@ class App {
       </div>
       <div class="page-content">
         <div class="card">
+          <h2 class="card-title">Device Settings</h2>
+          <div id="device-form">
+            <div class="form-group">
+              <label class="form-label">Camera Device</label>
+              <select class="form-input" id="camera-device">
+                <option value="">Loading cameras...</option>
+              </select>
+            </div>
+            <button class="btn" onclick="settingsManager.saveDeviceSettings()">Save Device Settings</button>
+          </div>
+        </div>
+
+        <div class="card">
           <h2 class="card-title">Pricing Configuration</h2>
           <div id="pricing-form">
             <div class="form-group">

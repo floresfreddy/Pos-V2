@@ -6,7 +6,44 @@ class SettingsManager {
 
   async init() {
     await this.loadSettings();
+    await this.loadCameraDevices();
     this.populateForm();
+  }
+
+  async loadCameraDevices() {
+    try {
+      // Initialize camera manager if not already done
+      if (!window.cameraManager) {
+        await window.cameraManager.init();
+      } else {
+        await window.cameraManager.loadDevices();
+      }
+
+      const devices = window.cameraManager.getDevices();
+      const selectElement = document.getElementById('camera-device');
+
+      if (selectElement) {
+        if (devices.length === 0) {
+          selectElement.innerHTML = '<option value="">No cameras found</option>';
+        } else {
+          selectElement.innerHTML = devices.map((device, index) =>
+            `<option value="${device.deviceId}">${device.label || `Camera ${index + 1}`}</option>`
+          ).join('');
+
+          // Select saved device if available
+          const savedDevice = this.settings['device.camera'];
+          if (savedDevice) {
+            selectElement.value = savedDevice;
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Error loading camera devices:', error);
+      const selectElement = document.getElementById('camera-device');
+      if (selectElement) {
+        selectElement.innerHTML = '<option value="">Camera access denied</option>';
+      }
+    }
   }
 
   async loadSettings() {
@@ -59,6 +96,19 @@ class SettingsManager {
     } catch (error) {
       console.error('Error saving settings:', error);
       alert('Failed to save settings');
+    }
+  }
+
+  async saveDeviceSettings() {
+    const cameraDevice = document.getElementById('camera-device').value;
+
+    try {
+      await window.api.settings.set('device.camera', cameraDevice);
+      alert('Device settings saved successfully!');
+      await this.loadSettings();
+    } catch (error) {
+      console.error('Error saving device settings:', error);
+      alert('Failed to save device settings');
     }
   }
 }
