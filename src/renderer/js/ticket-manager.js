@@ -212,12 +212,24 @@ class TicketManager {
             <input type="text" class="form-input" id="item-pattern" placeholder="e.g., solid, striped, plaid" required>
           </div>
           <div class="form-group">
-            <label class="form-label">Material (Voice input coming soon)</label>
-            <input type="text" class="form-input" id="item-material" placeholder="e.g., cotton, wool, silk">
+            <label class="form-label">Material</label>
+            <div class="input-with-voice">
+              <input type="text" class="form-input" id="item-material" placeholder="e.g., cotton, wool, silk">
+              <button type="button" class="voice-btn" onclick="ticketManager.startVoiceInput('item-material')" title="Voice input">
+                🎤
+              </button>
+            </div>
+            <div id="material-voice-indicator" class="voice-indicator"></div>
           </div>
           <div class="form-group">
-            <label class="form-label">Notes (Voice input coming soon)</label>
-            <textarea class="form-input" id="item-notes" rows="3"></textarea>
+            <label class="form-label">Notes</label>
+            <div class="input-with-voice">
+              <textarea class="form-input" id="item-notes" rows="3" placeholder="Special instructions or notes"></textarea>
+              <button type="button" class="voice-btn" onclick="ticketManager.startVoiceInput('item-notes')" title="Voice input">
+                🎤
+              </button>
+            </div>
+            <div id="notes-voice-indicator" class="voice-indicator"></div>
           </div>
           <button type="submit" class="btn">Add Item to Ticket</button>
         </form>
@@ -250,6 +262,9 @@ class TicketManager {
         console.log(`Price for ${type}: $${price}`);
       }
     });
+
+    // Initialize voice recognition
+    this.initializeVoice();
 
     this.renderItems();
   }
@@ -778,6 +793,174 @@ class TicketManager {
     setTimeout(() => {
       const banner = document.querySelector('.ai-warning-banner');
       if (banner) banner.remove();
+    }, 5000);
+  }
+
+  // ===== Voice Recognition Integration =====
+
+  /**
+   * Initialize voice recognition
+   */
+  initializeVoice() {
+    if (!window.voiceManager || !window.voiceManager.isSupported) {
+      console.log('[Ticket Manager] Voice recognition not supported');
+      return;
+    }
+
+    // Set up voice manager callbacks
+    window.voiceManager.onTranscript = (fieldId, text, isFinal) => {
+      this.handleVoiceTranscript(fieldId, text, isFinal);
+    };
+
+    window.voiceManager.onStatusChange = (status) => {
+      this.updateVoiceIndicators(status);
+    };
+
+    window.voiceManager.onError = (error) => {
+      this.handleVoiceError(error);
+    };
+
+    // Set up voice commands
+    window.voiceManager.onCommand = (command) => {
+      this.handleVoiceCommand(command);
+    };
+
+    console.log('[Ticket Manager] Voice recognition initialized');
+  }
+
+  /**
+   * Start voice input for a field
+   */
+  async startVoiceInput(fieldId) {
+    if (!window.voiceManager) {
+      alert('Voice recognition is not available');
+      return;
+    }
+
+    // Show loading indicator for the field
+    this.showVoiceIndicator(fieldId, 'listening');
+
+    const success = await window.voiceManager.startFieldDictation(fieldId);
+    if (!success) {
+      this.hideVoiceIndicator(fieldId);
+    }
+  }
+
+  /**
+   * Handle voice transcript
+   */
+  handleVoiceTranscript(fieldId, text, isFinal) {
+    const field = document.getElementById(fieldId);
+    if (!field) return;
+
+    // Update field value
+    field.value = text;
+
+    // Update indicator
+    if (isFinal) {
+      this.showVoiceIndicator(fieldId, 'complete');
+      window.voiceManager.playAudioFeedback('success');
+
+      // Hide indicator after 2 seconds
+      setTimeout(() => {
+        this.hideVoiceIndicator(fieldId);
+      }, 2000);
+    } else {
+      this.showVoiceIndicator(fieldId, 'processing');
+    }
+  }
+
+  /**
+   * Handle voice command
+   */
+  async handleVoiceCommand(command) {
+    console.log('[Ticket Manager] Voice command received:', command);
+
+    const commandResult = window.voiceCommands.parseCommand(command.transcript);
+
+    if (commandResult.matched) {
+      await window.voiceCommands.executeCommand(commandResult, {
+        finalize_ticket: () => this.finalizeTicket(),
+        navigate_new_ticket: () => this.cancelTicket(),
+        cancel_command: () => window.voiceCommands.cancelCommand(),
+        confirm_command: () => window.voiceCommands.confirmCommand()
+      });
+    } else {
+      // Command not recognized
+      window.voiceCommands.showUnrecognizedMessage(command.transcript);
+    }
+  }
+
+  /**
+   * Show voice indicator
+   */
+  showVoiceIndicator(fieldId, status) {
+    const indicatorId = fieldId.replace('item-', '') + '-voice-indicator';
+    const indicator = document.getElementById(indicatorId);
+    if (!indicator) return;
+
+    const messages = {
+      listening: '🎤 Listening...',
+      processing: '⏳ Processing...',
+      complete: '✓ Done!',
+      error: '❌ Error'
+    };
+
+    indicator.textContent = messages[status] || '';
+    indicator.className = `voice-indicator voice-${status}`;
+    indicator.style.display = 'block';
+  }
+
+  /**
+   * Hide voice indicator
+   */
+  hideVoiceIndicator(fieldId) {
+    const indicatorId = fieldId.replace('item-', '') + '-voice-indicator';
+    const indicator = document.getElementById(indicatorId);
+    if (indicator) {
+      indicator.style.display = 'none';
+    }
+  }
+
+  /**
+   * Update all voice indicators
+   */
+  updateVoiceIndicators(status) {
+    console.log('[Ticket Manager] Voice status:', status);
+
+    // Update voice buttons appearance based on status
+    const voiceBtns = document.querySelectorAll('.voice-btn');
+    voiceBtns.forEach(btn => {
+      if (status === 'listening') {
+        btn.classList.add('voice-active');
+      } else {
+        btn.classList.remove('voice-active');
+      }
+    });
+  }
+
+  /**
+   * Handle voice errors
+   */
+  handleVoiceError(error) {
+    console.error('[Ticket Manager] Voice error:', error);
+
+    // Show error message
+    const banner = document.createElement('div');
+    banner.className = 'voice-error-banner';
+    banner.innerHTML = `
+      <span>🎤 ${error.message}</span>
+      <button class="btn-small" onclick="this.parentElement.remove()">Dismiss</button>
+    `;
+
+    const content = document.querySelector('.page-content') || document.body;
+    content.insertAdjacentElement('afterbegin', banner);
+
+    // Auto-dismiss after 5 seconds
+    setTimeout(() => {
+      if (banner.parentElement) {
+        banner.remove();
+      }
     }, 5000);
   }
 }
