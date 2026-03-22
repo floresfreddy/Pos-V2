@@ -5,3 +5,10 @@ dist/
 .env
 .DS_Store
 Thumbs.db
+
+# AI Models (download separately - see assets/models/README.md)
+*.onnx
+
+# Training data exports
+*.jsonl
+training-exports/

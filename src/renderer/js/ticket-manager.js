@@ -7,6 +7,7 @@ class TicketManager {
     this.cameraActive = false;
     this.capturedImageData = null;
     this.currentImagePath = null;
+    this.lastAIPredictions = null; // Store AI predictions for training data
   }
 
   async init() {
@@ -288,15 +289,60 @@ class TicketManager {
       const item = await window.api.tickets.addItem(itemData);
       this.items.push(item);
 
-      // Clear form and image path
+      // Record training data if AI predictions were made
+      if (this.lastAIPredictions && this.currentImagePath) {
+        await this.recordTrainingData(item.id, {
+          aiPredictions: this.lastAIPredictions,
+          actualValues: { type, color, pattern, material },
+          imagePath: this.currentImagePath
+        });
+      }
+
+      // Clear form, image path, and AI state
       document.getElementById('item-form').reset();
       this.currentImagePath = null;
+      this.lastAIPredictions = null;
+
+      // Remove AI indicators
+      const badges = document.querySelectorAll('.ai-confidence-badge');
+      badges.forEach(badge => badge.remove());
+      const banners = document.querySelectorAll('.ai-success-banner, .ai-error-banner, .ai-warning-banner');
+      banners.forEach(banner => banner.remove());
+      const alternatives = document.querySelector('.ai-alternatives');
+      if (alternatives) alternatives.remove();
 
       this.renderItems();
       this.updateTotal();
     } catch (error) {
       console.error('Error adding item:', error);
       alert('Failed to add item');
+    }
+  }
+
+  async recordTrainingData(clothingItemId, data) {
+    try {
+      const trainingData = {
+        clothingItemId,
+        imagePath: data.imagePath,
+        ai_type: data.aiPredictions.type.value,
+        ai_type_confidence: data.aiPredictions.type.confidence,
+        ai_color: data.aiPredictions.color?.value || null,
+        ai_color_confidence: data.aiPredictions.color?.confidence || 0,
+        ai_pattern: data.aiPredictions.pattern?.value || null,
+        ai_pattern_confidence: data.aiPredictions.pattern?.confidence || 0,
+        actual_type: data.actualValues.type,
+        actual_color: data.actualValues.color,
+        actual_pattern: data.actualValues.pattern,
+        actual_material: data.actualValues.material || null,
+        inferenceTimeMs: data.aiPredictions.metadata?.inferenceTime || 0,
+        modelVersion: data.aiPredictions.metadata?.modelVersion || '1.0'
+      };
+
+      await window.api.training.record(trainingData);
+      console.log('Training data recorded successfully');
+    } catch (error) {
+      console.error('Failed to record training data:', error);
+      // Don't block the main flow if training data recording fails
     }
   }
 
@@ -486,29 +532,253 @@ class TicketManager {
     }
 
     try {
-      // Save image to filesystem
+      // 1. Save image to filesystem
       const imagePath = await window.api.image.save(this.capturedImageData.dataUrl);
       console.log('Image saved to:', imagePath);
-
-      // Store image path for later use when adding item
       this.currentImagePath = imagePath;
 
-      // Hide the captured image container
+      // 2. Hide camera UI
       const capturedContainer = document.getElementById('captured-image-container');
       capturedContainer.style.display = 'none';
 
-      alert('Image saved! AI analysis coming soon. Please enter item details manually.');
+      // 3. Show AI analysis loading state
+      this.showAIAnalysisLoading();
 
-      // TODO: Trigger AI analysis here
-      // const aiResults = await window.api.ai.analyzeImage(this.capturedImageData);
-      // Pre-fill form fields with AI results
-      // document.getElementById('item-type').value = aiResults.type;
-      // document.getElementById('item-color').value = aiResults.color;
-      // document.getElementById('item-pattern').value = aiResults.pattern;
+      // 4. Trigger AI analysis
+      const aiResults = await window.api.ai.analyzeImage({ path: imagePath });
+      console.log('AI analysis results:', aiResults);
+
+      // 5. Handle results
+      if (aiResults.success && aiResults.predictions.type.value && aiResults.predictions.type.confidence > 0.6) {
+        this.applyAIPredictions(aiResults);
+        this.showAIConfidenceIndicators(aiResults);
+      } else {
+        this.hideAIAnalysisLoading();
+        if (!aiResults.success) {
+          console.warn('AI analysis failed:', aiResults.error);
+          this.showAIErrorMessage(aiResults.error.message);
+        } else {
+          this.showLowConfidenceWarning();
+        }
+      }
     } catch (error) {
-      console.error('Error saving image:', error);
-      alert('Failed to save image: ' + error.message);
+      console.error('Error in AI analysis workflow:', error);
+      this.hideAIAnalysisLoading();
+      alert('AI analysis failed. Please enter item details manually.');
     }
+  }
+
+  showAIAnalysisLoading() {
+    const itemForm = document.getElementById('item-form');
+    const formContainer = itemForm ? itemForm.parentElement : null;
+
+    if (!formContainer) {
+      console.error('Could not find form container');
+      return;
+    }
+
+    // Remove any existing loading indicator
+    const existingIndicator = document.getElementById('ai-loading-indicator');
+    if (existingIndicator) {
+      existingIndicator.remove();
+    }
+
+    const loadingHTML = `
+      <div id="ai-loading-indicator" class="ai-loading">
+        <div class="spinner"></div>
+        <p>Analyzing clothing image with AI...</p>
+        <p class="text-small">This usually takes less than 2 seconds</p>
+      </div>
+    `;
+    formContainer.insertAdjacentHTML('afterbegin', loadingHTML);
+
+    // Disable form inputs during analysis
+    if (itemForm) {
+      itemForm.style.opacity = '0.5';
+      itemForm.style.pointerEvents = 'none';
+    }
+  }
+
+  hideAIAnalysisLoading() {
+    const indicator = document.getElementById('ai-loading-indicator');
+    if (indicator) {
+      indicator.remove();
+    }
+
+    const itemForm = document.getElementById('item-form');
+    if (itemForm) {
+      itemForm.style.opacity = '1';
+      itemForm.style.pointerEvents = 'auto';
+    }
+  }
+
+  applyAIPredictions(aiResults) {
+    const { predictions } = aiResults;
+
+    // Pre-fill clothing type
+    if (predictions.type && predictions.type.value) {
+      const typeSelect = document.getElementById('item-type');
+      if (typeSelect) {
+        typeSelect.value = predictions.type.value;
+        typeSelect.dispatchEvent(new Event('change')); // Trigger price lookup
+      }
+    }
+
+    // Pre-fill color (if available in future)
+    if (predictions.color && predictions.color.value) {
+      const colorInput = document.getElementById('item-color');
+      if (colorInput) {
+        colorInput.value = predictions.color.value;
+      }
+    }
+
+    // Pre-fill pattern (if available in future)
+    if (predictions.pattern && predictions.pattern.value) {
+      const patternInput = document.getElementById('item-pattern');
+      if (patternInput) {
+        patternInput.value = predictions.pattern.value;
+      }
+    }
+
+    // Store AI predictions for training data collection
+    this.lastAIPredictions = predictions;
+
+    this.hideAIAnalysisLoading();
+  }
+
+  showAIConfidenceIndicators(aiResults) {
+    const { predictions } = aiResults;
+
+    // Add confidence badge to type field
+    if (predictions.type && predictions.type.value) {
+      const typeSelect = document.getElementById('item-type');
+      if (typeSelect) {
+        const typeGroup = typeSelect.closest('.form-group');
+        if (typeGroup) {
+          const label = typeGroup.querySelector('.form-label');
+          if (label) {
+            const confidence = (predictions.type.confidence * 100).toFixed(0);
+            const confidenceClass = this.getConfidenceClass(predictions.type.confidence);
+            const badgeHTML = `
+              <span class="ai-confidence-badge ${confidenceClass}">
+                AI: ${confidence}% confident
+              </span>
+            `;
+            label.insertAdjacentHTML('beforeend', badgeHTML);
+          }
+        }
+      }
+    }
+
+    // Show alternatives if confidence is medium
+    if (predictions.type.confidence < 0.85 && predictions.type.alternatives && predictions.type.alternatives.length > 0) {
+      this.showAlternativeSuggestions(predictions.type.alternatives);
+    }
+
+    // Add banner for AI-assisted entry
+    const itemForm = document.getElementById('item-form');
+    if (itemForm && itemForm.parentElement) {
+      const formContainer = itemForm.parentElement;
+      const bannerHTML = `
+        <div class="ai-success-banner">
+          ✓ AI analysis complete. Please verify the details below.
+          <span class="text-small">Analysis time: ${aiResults.metadata.inferenceTime}ms</span>
+        </div>
+      `;
+      formContainer.insertAdjacentHTML('afterbegin', bannerHTML);
+    }
+  }
+
+  getConfidenceClass(confidence) {
+    if (confidence >= 0.85) return 'confidence-high';
+    if (confidence >= 0.6) return 'confidence-medium';
+    return 'confidence-low';
+  }
+
+  showAlternativeSuggestions(alternatives) {
+    const typeSelect = document.getElementById('item-type');
+    if (!typeSelect) return;
+
+    const typeGroup = typeSelect.closest('.form-group');
+    if (!typeGroup) return;
+
+    // Remove existing alternatives if any
+    const existingAlt = typeGroup.querySelector('.ai-alternatives');
+    if (existingAlt) {
+      existingAlt.remove();
+    }
+
+    const altHTML = `
+      <div class="ai-alternatives">
+        <p class="text-small">Other possibilities:</p>
+        <div class="alternative-buttons">
+          ${alternatives.slice(0, 2).map(alt => `
+            <button type="button" class="btn-small btn-secondary"
+                    onclick="ticketManager.selectAlternative('${alt.value}')">
+              ${alt.value} (${(alt.confidence * 100).toFixed(0)}%)
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+    typeGroup.insertAdjacentHTML('beforeend', altHTML);
+  }
+
+  selectAlternative(value) {
+    const typeSelect = document.getElementById('item-type');
+    if (typeSelect) {
+      typeSelect.value = value;
+      typeSelect.dispatchEvent(new Event('change'));
+    }
+
+    // Remove alternatives after selection
+    const alternatives = document.querySelector('.ai-alternatives');
+    if (alternatives) {
+      alternatives.remove();
+    }
+
+    // Update confidence badge
+    const badge = document.querySelector('.ai-confidence-badge');
+    if (badge) {
+      badge.textContent = 'AI: Manual selection';
+      badge.className = 'ai-confidence-badge confidence-manual';
+    }
+  }
+
+  showAIErrorMessage(message) {
+    const itemForm = document.getElementById('item-form');
+    if (!itemForm || !itemForm.parentElement) return;
+
+    const errorHTML = `
+      <div class="ai-error-banner">
+        ⚠ AI analysis unavailable: ${message}. Please enter details manually.
+      </div>
+    `;
+    itemForm.parentElement.insertAdjacentHTML('afterbegin', errorHTML);
+
+    // Auto-remove after 5 seconds
+    setTimeout(() => {
+      const banner = document.querySelector('.ai-error-banner');
+      if (banner) banner.remove();
+    }, 5000);
+  }
+
+  showLowConfidenceWarning() {
+    const itemForm = document.getElementById('item-form');
+    if (!itemForm || !itemForm.parentElement) return;
+
+    const warningHTML = `
+      <div class="ai-warning-banner">
+        ⚠ AI confidence too low. Please enter details manually.
+      </div>
+    `;
+    itemForm.parentElement.insertAdjacentHTML('afterbegin', warningHTML);
+
+    // Auto-remove after 5 seconds
+    setTimeout(() => {
+      const banner = document.querySelector('.ai-warning-banner');
+      if (banner) banner.remove();
+    }, 5000);
   }
 }
 

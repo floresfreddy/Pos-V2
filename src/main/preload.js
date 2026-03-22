@@ -53,9 +53,10 @@ contextBridge.exposeInMainWorld('api', {
     stopListening: () => ipcRenderer.invoke('voice:stop-listening')
   },
 
-  // AI API (to be implemented)
+  // AI API
   ai: {
-    analyzeImage: (imageData) => ipcRenderer.invoke('ai:analyze-image', imageData)
+    analyzeImage: (imageData) => ipcRenderer.invoke('ai:analyze-image', imageData),
+    getStats: () => ipcRenderer.invoke('ai:get-stats')
   },
 
   // Image API
@@ -63,6 +64,14 @@ contextBridge.exposeInMainWorld('api', {
     save: (base64Data, filename) => ipcRenderer.invoke('image:save', base64Data, filename),
     getPath: (relativePath) => ipcRenderer.invoke('image:get-path', relativePath),
     delete: (relativePath) => ipcRenderer.invoke('image:delete', relativePath)
+  },
+
+  // Training API
+  training: {
+    record: (data) => ipcRenderer.invoke('training:record', data),
+    export: (options) => ipcRenderer.invoke('training:export', options),
+    getStats: (days) => ipcRenderer.invoke('training:get-stats', days),
+    getRecentCorrections: (limit) => ipcRenderer.invoke('training:get-recent-corrections', limit)
   },
 
   // Navigation

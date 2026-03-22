@@ -85,6 +85,38 @@ function createTables() {
     )
   `);
 
+  // Training corrections table for AI model improvement
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS training_corrections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      clothing_item_id INTEGER,
+      image_path TEXT NOT NULL,
+
+      -- AI predictions
+      ai_type TEXT,
+      ai_type_confidence REAL,
+      ai_color TEXT,
+      ai_color_confidence REAL,
+      ai_pattern TEXT,
+      ai_pattern_confidence REAL,
+
+      -- User corrections (ground truth)
+      actual_type TEXT NOT NULL,
+      actual_color TEXT NOT NULL,
+      actual_pattern TEXT NOT NULL,
+      actual_material TEXT,
+
+      -- Metadata
+      was_corrected INTEGER DEFAULT 0,
+      correction_time_ms INTEGER,
+      inference_time_ms INTEGER,
+      model_version TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+      FOREIGN KEY (clothing_item_id) REFERENCES clothing_items(id)
+    )
+  `);
+
   // Create indexes for better performance
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
@@ -94,6 +126,8 @@ function createTables() {
     CREATE INDEX IF NOT EXISTS idx_clothing_items_ticket ON clothing_items(ticket_id);
     CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
     CREATE INDEX IF NOT EXISTS idx_orders_number ON orders(order_number);
+    CREATE INDEX IF NOT EXISTS idx_training_corrections_date ON training_corrections(created_at);
+    CREATE INDEX IF NOT EXISTS idx_training_corrections_corrected ON training_corrections(was_corrected);
   `);
 
   console.log('Database tables created successfully');

@@ -25,7 +25,9 @@
     "electron-builder": "^24.9.1"
   },
   "dependencies": {
-    "better-sqlite3": "^9.2.2"
+    "better-sqlite3": "^9.2.2",
+    "onnxruntime-node": "^1.17.0",
+    "sharp": "^0.33.0"
   },
   "build": {
     "appId": "com.dryclean.pos",
@@ -35,7 +37,11 @@
     },
     "files": [
       "src/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "!assets/models/*.md"
+    ],
+    "asarUnpack": [
+      "assets/models/**/*"
     ],
     "win": {
       "target": "nsis",
