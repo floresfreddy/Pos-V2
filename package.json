@@ -25,7 +25,10 @@
     "electron-builder": "^24.9.1"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "better-sqlite3": "^9.2.2",
+    "colorthief": "^3.3.1",
+    "nearest-color": "^0.4.4",
     "onnxruntime-node": "^1.17.0",
     "sharp": "^0.33.0"
   },
@@ -41,7 +44,9 @@
       "!assets/models/*.md"
     ],
     "asarUnpack": [
-      "assets/models/**/*"
+      "assets/models/**/*",
+      "node_modules/onnxruntime-node/**",
+      "node_modules/sharp/**"
     ],
     "win": {
       "target": "nsis",

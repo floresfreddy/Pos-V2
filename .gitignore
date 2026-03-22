@@ -8,6 +8,10 @@ Thumbs.db
 
 # AI Models (download separately - see assets/models/README.md)
 *.onnx
+assets/models/cache/
+
+# Color processing temp files
+*.color-temp.png
 
 # Training data exports
 *.jsonl

@@ -1,19 +1,95 @@
-const ort = require('onnxruntime-node');
 const sharp = require('sharp');
 const fs = require('fs').promises;
 const path = require('path');
 const { app } = require('electron');
+const colorService = require('./color-service');
 
 /**
- * AI Service for clothing classification using ONNX Runtime
- * Handles image preprocessing, model inference, and result formatting
+ * AI Service for clothing classification using FashionCLIP zero-shot classification
+ *
+ * Architecture:
+ * - Type classification: CLIP zero-shot via Transformers.js (~200-300ms)
+ * - Pattern classification: CLIP zero-shot via Transformers.js (~200-300ms)
+ * - Color detection: Algorithmic via colorthief + nearest-color (~100-200ms)
+ *
+ * Total inference: ~500-800ms, model size: ~150MB (q8 quantized)
  */
+
+// Garment type labels for zero-shot classification
+const GARMENT_TYPE_LABELS = [
+  'a shirt',
+  'pants or trousers',
+  'a dress',
+  'a jacket or blazer',
+  'a suit',
+  'a skirt',
+  'a sweater or pullover',
+  'a coat or overcoat',
+  'a blouse',
+  'a vest or waistcoat',
+  'a hoodie or sweatshirt',
+  'a t-shirt',
+  'shorts',
+  'a uniform',
+  'a tie or necktie',
+  'a scarf or shawl'
+];
+
+// Map from CLIP labels back to simple garment type names
+const LABEL_TO_TYPE = {
+  'a shirt': 'shirt',
+  'pants or trousers': 'pants',
+  'a dress': 'dress',
+  'a jacket or blazer': 'jacket',
+  'a suit': 'suit',
+  'a skirt': 'skirt',
+  'a sweater or pullover': 'sweater',
+  'a coat or overcoat': 'coat',
+  'a blouse': 'blouse',
+  'a vest or waistcoat': 'vest',
+  'a hoodie or sweatshirt': 'hoodie',
+  'a t-shirt': 't-shirt',
+  'shorts': 'shorts',
+  'a uniform': 'uniform',
+  'a tie or necktie': 'tie',
+  'a scarf or shawl': 'scarf'
+};
+
+// Pattern labels for zero-shot classification
+const PATTERN_LABELS = [
+  'solid color fabric with no pattern',
+  'striped pattern fabric',
+  'plaid or checkered pattern fabric',
+  'floral print fabric',
+  'polka dot pattern fabric',
+  'geometric pattern fabric',
+  'paisley pattern fabric',
+  'herringbone pattern fabric',
+  'denim fabric texture',
+  'camouflage pattern fabric'
+];
+
+// Map from CLIP labels back to simple pattern names
+const LABEL_TO_PATTERN = {
+  'solid color fabric with no pattern': 'solid',
+  'striped pattern fabric': 'striped',
+  'plaid or checkered pattern fabric': 'plaid',
+  'floral print fabric': 'floral',
+  'polka dot pattern fabric': 'polka dot',
+  'geometric pattern fabric': 'geometric',
+  'paisley pattern fabric': 'paisley',
+  'herringbone pattern fabric': 'herringbone',
+  'denim fabric texture': 'denim',
+  'camouflage pattern fabric': 'camouflage'
+};
+
 class AIService {
   constructor() {
-    this.sessions = new Map(); // Cache for loaded model sessions
+    this.classifier = null;
     this.modelsDir = null;
     this.config = null;
     this.isInitialized = false;
+    this.isInitializing = false;
     this.stats = {
       totalInferences: 0,
       totalTime: 0,
@@ -24,12 +100,23 @@ class AIService {
 
   /**
    * Initialize the AI service
-   * Loads model configuration and sets up paths
+   * Loads model configuration and sets up the zero-shot classifier pipeline
    */
   async initialize() {
     if (this.isInitialized) {
       return;
     }
+
+    // Prevent concurrent initialization
+    if (this.isInitializing) {
+      // Wait for ongoing initialization
+      while (this.isInitializing) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      return;
+    }
+
+    this.isInitializing = true;
 
     try {
       // Determine models directory path
@@ -44,7 +131,33 @@ class AIService {
       const configData = await fs.readFile(configPath, 'utf8');
       this.config = JSON.parse(configData);
 
-      console.log('[AI Service] Initialized successfully');
+      // Dynamic import for Transformers.js (ESM module)
+      const { pipeline, env } = await import('@huggingface/transformers');
+
+      // Configure model caching
+      // In development, cache to models dir; in production, use bundled models
+      const cacheDir = path.join(this.modelsDir, 'cache');
+      await fs.mkdir(cacheDir, { recursive: true });
+      env.cacheDir = cacheDir;
+
+      // Allow remote model download (first run will download ~150MB)
+      // After first download, models are cached locally for offline use
+      env.allowRemoteModels = true;
+
+      const modelId = this.config.clipModel || 'Xenova/clip-vit-base-patch32';
+      const quantization = this.config.quantization || 'q8';
+
+      console.log(`[AI Service] Loading CLIP model: ${modelId} (${quantization})`);
+      console.log('[AI Service] First run may download ~150MB model. Subsequent runs use cache.');
+
+      // Initialize the zero-shot image classification pipeline
+      this.classifier = await pipeline(
+        'zero-shot-image-classification',
+        modelId,
+        { dtype: quantization }
+      );
+
+      console.log('[AI Service] CLIP classifier loaded successfully');
       console.log('[AI Service] Models directory:', this.modelsDir);
 
       this.isInitialized = true;
@@ -53,59 +166,13 @@ class AIService {
       this.stats.errors++;
       this.stats.lastError = error.message;
       throw new Error(`Failed to initialize AI service: ${error.message}`);
+    } finally {
+      this.isInitializing = false;
     }
   }
 
   /**
-   * Load an ONNX model and cache the session
-   * @param {string} modelName - Name of the model from config
-   * @returns {Promise<ort.InferenceSession>}
-   */
-  async loadModel(modelName) {
-    // Return cached session if available
-    if (this.sessions.has(modelName)) {
-      console.log(`[AI Service] Using cached session for ${modelName}`);
-      return this.sessions.get(modelName);
-    }
-
-    try {
-      const modelConfig = this.config.models[modelName];
-      if (!modelConfig) {
-        throw new Error(`Model configuration not found for: ${modelName}`);
-      }
-
-      const modelPath = path.join(this.modelsDir, modelConfig.filename);
-
-      // Check if model file exists
-      try {
-        await fs.access(modelPath);
-      } catch (error) {
-        throw new Error(`Model file not found: ${modelPath}. Please download the model as described in assets/models/README.md`);
-      }
-
-      console.log(`[AI Service] Loading model from: ${modelPath}`);
-
-      // Create inference session
-      const session = await ort.InferenceSession.create(modelPath, {
-        executionProviders: ['cpu'], // Use CPU for MVP
-        graphOptimizationLevel: 'all'
-      });
-
-      // Cache the session
-      this.sessions.set(modelName, session);
-      console.log(`[AI Service] Model ${modelName} loaded successfully`);
-
-      return session;
-    } catch (error) {
-      console.error(`[AI Service] Failed to load model ${modelName}:`, error);
-      this.stats.errors++;
-      this.stats.lastError = error.message;
-      throw error;
-    }
-  }
-
-  /**
-   * Analyze an image and return clothing predictions
+   * Analyze an image and return clothing predictions for type, color, and pattern
    * @param {string} imagePath - Absolute path to the image file
    * @returns {Promise<Object>} Analysis results with predictions
    */
@@ -118,25 +185,29 @@ class AIService {
         await this.initialize();
       }
 
-      // Load the model
-      const session = await this.loadModel('clothing_classifier');
-      const modelConfig = this.config.models.clothing_classifier;
+      // Verify image exists
+      await fs.access(imagePath);
 
-      // Preprocess the image
-      const inputTensor = await this.preprocessImage(imagePath, modelConfig.preprocessing);
-
-      // Run inference
-      const predictions = await this.classifyClothing(session, inputTensor, modelConfig);
+      // Run type classification, pattern classification, and color extraction in parallel
+      const [typeResult, patternResult, colorResult] = await Promise.all([
+        this.classifyType(imagePath),
+        this.classifyPattern(imagePath),
+        colorService.analyzeColor(imagePath)
+      ]);
 
       // Format results
       const inferenceTime = Date.now() - startTime;
-      const result = this.formatResults(predictions, modelConfig.labels, inferenceTime);
+      const result = this.formatResults(typeResult, patternResult, colorResult, inferenceTime);
 
       // Update statistics
       this.stats.totalInferences++;
       this.stats.totalTime += inferenceTime;
 
       console.log(`[AI Service] Analysis complete in ${inferenceTime}ms`);
+      console.log(`[AI Service] Type: ${result.predictions.type.value} (${(result.predictions.type.confidence * 100).toFixed(0)}%)`);
+      console.log(`[AI Service] Color: ${result.predictions.color.value} (${(result.predictions.color.confidence * 100).toFixed(0)}%)`);
+      console.log(`[AI Service] Pattern: ${result.predictions.pattern.value} (${(result.predictions.pattern.confidence * 100).toFixed(0)}%)`);
+
       return result;
 
     } catch (error) {
@@ -161,133 +232,106 @@ class AIService {
   }
 
   /**
-   * Preprocess image for model input
-   * @param {string} imagePath - Path to image file
-   * @param {Object} preprocessing - Preprocessing configuration
-   * @returns {Promise<ort.Tensor>} Preprocessed image tensor
+   * Classify garment type using CLIP zero-shot
+   * @param {string} imagePath
+   * @returns {Promise<Object>} Type classification result
    */
-  async preprocessImage(imagePath, preprocessing) {
+  async classifyType(imagePath) {
     try {
-      const { resize, normalize } = preprocessing;
+      const results = await this.classifier(imagePath, GARMENT_TYPE_LABELS);
 
-      // Load and preprocess image using sharp
-      const imageBuffer = await sharp(imagePath)
-        .resize(resize[0], resize[1], {
-          fit: 'cover',
-          position: 'center'
-        })
-        .removeAlpha() // Ensure RGB (3 channels)
-        .raw()
-        .toBuffer();
-
-      // Convert buffer to Float32Array and normalize
-      const pixels = new Uint8Array(imageBuffer);
-      const height = resize[1];
-      const width = resize[0];
-      const channels = 3;
-
-      // Create tensor in CHW format (channels, height, width)
-      const tensorData = new Float32Array(channels * height * width);
-
-      for (let c = 0; c < channels; c++) {
-        for (let h = 0; h < height; h++) {
-          for (let w = 0; w < width; w++) {
-            const pixelIndex = (h * width + w) * channels + c;
-            const tensorIndex = c * height * width + h * width + w;
-
-            // Normalize: (pixel / 255 - mean) / std
-            const normalizedValue = (pixels[pixelIndex] / 255.0 - normalize.mean[c]) / normalize.std[c];
-            tensorData[tensorIndex] = normalizedValue;
-          }
-        }
-      }
-
-      // Create ONNX tensor
-      return new ort.Tensor('float32', tensorData, [1, channels, height, width]);
-
+      // Map CLIP labels to simple type names
+      return results.map(r => ({
+        value: LABEL_TO_TYPE[r.label] || r.label,
+        label: r.label,
+        confidence: r.score
+      }));
     } catch (error) {
-      console.error('[AI Service] Image preprocessing failed:', error);
-      throw new Error(`Image preprocessing failed: ${error.message}`);
+      console.error('[AI Service] Type classification failed:', error);
+      return [];
     }
   }
 
   /**
-   * Run clothing classification inference
-   * @param {ort.InferenceSession} session - ONNX session
-   * @param {ort.Tensor} inputTensor - Preprocessed image tensor
-   * @param {Object} modelConfig - Model configuration
-   * @returns {Promise<Array>} Prediction probabilities
+   * Classify garment pattern using CLIP zero-shot
+   * @param {string} imagePath
+   * @returns {Promise<Object>} Pattern classification result
    */
-  async classifyClothing(session, inputTensor, modelConfig) {
+  async classifyPattern(imagePath) {
     try {
-      const feeds = { [modelConfig.inputName]: inputTensor };
-      const results = await session.run(feeds);
+      const results = await this.classifier(imagePath, PATTERN_LABELS);
 
-      const outputTensor = results[modelConfig.outputName];
-      const predictions = outputTensor.data;
-
-      // Apply softmax if needed (some models output logits)
-      return this.softmax(Array.from(predictions));
-
+      // Map CLIP labels to simple pattern names
+      return results.map(r => ({
+        value: LABEL_TO_PATTERN[r.label] || r.label,
+        label: r.label,
+        confidence: r.score
+      }));
     } catch (error) {
-      console.error('[AI Service] Inference failed:', error);
-      throw new Error(`Model inference failed: ${error.message}`);
+      console.error('[AI Service] Pattern classification failed:', error);
+      return [];
     }
   }
 
   /**
-   * Apply softmax to convert logits to probabilities
-   * @param {Array<number>} logits
-   * @returns {Array<number>} Probabilities
+   * Format all classification results into a unified response
+   * @param {Array} typeResults - Type classification results
+   * @param {Array} patternResults - Pattern classification results
+   * @param {Object} colorResult - Color analysis results
+   * @param {number} inferenceTime - Total inference time in ms
+   * @returns {Object} Formatted results matching existing API contract
    */
-  softmax(logits) {
-    const maxLogit = Math.max(...logits);
-    const expValues = logits.map(x => Math.exp(x - maxLogit));
-    const sumExp = expValues.reduce((a, b) => a + b, 0);
-    return expValues.map(x => x / sumExp);
-  }
+  formatResults(typeResults, patternResults, colorResult, inferenceTime) {
+    const threshold = this.config?.confidenceThreshold || 0.15;
 
-  /**
-   * Format predictions into structured result
-   * @param {Array<number>} predictions - Model output probabilities
-   * @param {Array<string>} labels - Class labels
-   * @param {number} inferenceTime - Time taken for inference
-   * @returns {Object} Formatted results
-   */
-  formatResults(predictions, labels, inferenceTime, threshold = 0.6) {
-    // Create array of {label, confidence} and sort by confidence
-    const labeledPredictions = predictions
-      .map((confidence, index) => ({
-        value: labels[index],
-        confidence: confidence
-      }))
-      .sort((a, b) => b.confidence - a.confidence);
+    // Type prediction
+    const topType = typeResults[0] || { value: null, confidence: 0 };
+    const typeAlternatives = typeResults.slice(1, 4).map(r => ({
+      value: r.value,
+      confidence: r.confidence
+    }));
 
-    const topPrediction = labeledPredictions[0];
-    const alternatives = labeledPredictions.slice(1, 3); // Top 2 alternatives
+    // Pattern prediction
+    const topPattern = patternResults[0] || { value: null, confidence: 0 };
+    const patternAlternatives = patternResults.slice(1, 4).map(r => ({
+      value: r.value,
+      confidence: r.confidence
+    }));
+
+    // Color prediction
+    const colorValue = colorResult.primary ? colorResult.primary.name : null;
+    const colorConfidence = colorResult.confidence || 0;
+    const colorAlternatives = (colorResult.palette || []).slice(1, 4).map(c => ({
+      value: c.name,
+      confidence: colorConfidence * 0.8 // Slightly lower confidence for alternatives
+    }));
 
     return {
       success: true,
       predictions: {
         type: {
-          value: topPrediction.confidence >= threshold ? topPrediction.value : null,
-          confidence: topPrediction.confidence,
-          alternatives: alternatives
+          value: topType.confidence >= threshold ? topType.value : null,
+          confidence: topType.confidence,
+          alternatives: typeAlternatives
         },
         color: {
-          value: null, // Not implemented in MVP
-          confidence: 0
+          value: colorValue,
+          confidence: colorConfidence,
+          alternatives: colorAlternatives
         },
         pattern: {
-          value: null, // Not implemented in MVP
-          confidence: 0
+          value: topPattern.confidence >= threshold ? topPattern.value : null,
+          confidence: topPattern.confidence,
+          alternatives: patternAlternatives
         }
       },
       metadata: {
         inferenceTime: inferenceTime,
-        modelVersion: '1.0',
+        modelVersion: '2.0-clip',
         timestamp: new Date().toISOString(),
-        threshold: threshold
+        threshold: threshold,
+        model: this.config?.clipModel || 'Xenova/clip-vit-base-patch32',
+        colorMethod: 'algorithmic'
       }
     };
   }
@@ -303,7 +347,8 @@ class AIService {
         ? Math.round(this.stats.totalTime / this.stats.totalInferences)
         : 0,
       isInitialized: this.isInitialized,
-      loadedModels: Array.from(this.sessions.keys())
+      modelType: 'clip-zero-shot',
+      colorMethod: 'algorithmic-colorthief'
     };
   }
 
@@ -312,12 +357,9 @@ class AIService {
    */
   async cleanup() {
     try {
-      for (const [name, session] of this.sessions.entries()) {
-        await session.release();
-        console.log(`[AI Service] Released session: ${name}`);
-      }
-      this.sessions.clear();
+      this.classifier = null;
       this.isInitialized = false;
+      console.log('[AI Service] Cleanup complete');
     } catch (error) {
       console.error('[AI Service] Cleanup error:', error);
     }

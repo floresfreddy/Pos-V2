@@ -189,7 +189,7 @@ class TicketManager {
             </div>
           </div>
         </div>
-        <p class="mb-20"><strong>Note:</strong> AI identification coming soon. Manual entry for now.</p>
+        <p class="mb-20"><strong>Tip:</strong> Capture a photo to auto-detect garment type, color, and pattern with AI.</p>
         <form id="item-form">
           <div class="form-group">
             <label class="form-label">Clothing Type</label>
@@ -201,6 +201,16 @@ class TicketManager {
               <option value="jacket">Jacket</option>
               <option value="suit">Suit</option>
               <option value="coat">Coat</option>
+              <option value="blouse">Blouse</option>
+              <option value="skirt">Skirt</option>
+              <option value="sweater">Sweater</option>
+              <option value="vest">Vest</option>
+              <option value="hoodie">Hoodie</option>
+              <option value="t-shirt">T-Shirt</option>
+              <option value="shorts">Shorts</option>
+              <option value="uniform">Uniform</option>
+              <option value="tie">Tie</option>
+              <option value="scarf">Scarf</option>
             </select>
           </div>
           <div class="form-group">
@@ -564,7 +574,9 @@ class TicketManager {
       console.log('AI analysis results:', aiResults);
 
       // 5. Handle results
-      if (aiResults.success && aiResults.predictions.type.value && aiResults.predictions.type.confidence > 0.6) {
+      // CLIP zero-shot scores are relative rankings, not absolute probabilities
+      // A score of 0.15+ typically indicates a good match for the top prediction
+      if (aiResults.success && aiResults.predictions.type.value) {
         this.applyAIPredictions(aiResults);
         this.showAIConfidenceIndicators(aiResults);
       } else {
@@ -601,8 +613,8 @@ class TicketManager {
     const loadingHTML = `
       <div id="ai-loading-indicator" class="ai-loading">
         <div class="spinner"></div>
-        <p>Analyzing clothing image with AI...</p>
-        <p class="text-small">This usually takes less than 2 seconds</p>
+        <p>Analyzing garment type, color, and pattern...</p>
+        <p class="text-small">This usually takes less than 1 second</p>
       </div>
     `;
     formContainer.insertAdjacentHTML('afterbegin', loadingHTML);
@@ -655,8 +667,8 @@ class TicketManager {
       }
     }
 
-    // Store AI predictions for training data collection
-    this.lastAIPredictions = predictions;
+    // Store AI predictions (including metadata) for training data collection
+    this.lastAIPredictions = { ...predictions, metadata: aiResults.metadata };
 
     this.hideAIAnalysisLoading();
   }
@@ -666,23 +678,17 @@ class TicketManager {
 
     // Add confidence badge to type field
     if (predictions.type && predictions.type.value) {
-      const typeSelect = document.getElementById('item-type');
-      if (typeSelect) {
-        const typeGroup = typeSelect.closest('.form-group');
-        if (typeGroup) {
-          const label = typeGroup.querySelector('.form-label');
-          if (label) {
-            const confidence = (predictions.type.confidence * 100).toFixed(0);
-            const confidenceClass = this.getConfidenceClass(predictions.type.confidence);
-            const badgeHTML = `
-              <span class="ai-confidence-badge ${confidenceClass}">
-                AI: ${confidence}% confident
-              </span>
-            `;
-            label.insertAdjacentHTML('beforeend', badgeHTML);
-          }
-        }
-      }
+      this.addConfidenceBadge('item-type', predictions.type.confidence);
+    }
+
+    // Add confidence badge to color field
+    if (predictions.color && predictions.color.value) {
+      this.addConfidenceBadge('item-color', predictions.color.confidence);
+    }
+
+    // Add confidence badge to pattern field
+    if (predictions.pattern && predictions.pattern.value) {
+      this.addConfidenceBadge('item-pattern', predictions.pattern.confidence);
     }
 
     // Show alternatives if confidence is medium
@@ -696,12 +702,32 @@ class TicketManager {
       const formContainer = itemForm.parentElement;
       const bannerHTML = `
         <div class="ai-success-banner">
-          ✓ AI analysis complete. Please verify the details below.
+          ✓ AI analysis complete — type, color, and pattern detected. Please verify below.
           <span class="text-small">Analysis time: ${aiResults.metadata.inferenceTime}ms</span>
         </div>
       `;
       formContainer.insertAdjacentHTML('afterbegin', bannerHTML);
     }
+  }
+
+  addConfidenceBadge(fieldId, confidence) {
+    const field = document.getElementById(fieldId);
+    if (!field) return;
+
+    const fieldGroup = field.closest('.form-group');
+    if (!fieldGroup) return;
+
+    const label = fieldGroup.querySelector('.form-label');
+    if (!label) return;
+
+    const pct = (confidence * 100).toFixed(0);
+    const cls = this.getConfidenceClass(confidence);
+    const badgeHTML = `
+      <span class="ai-confidence-badge ${cls}">
+        AI: ${pct}%
+      </span>
+    `;
+    label.insertAdjacentHTML('beforeend', badgeHTML);
   }
 
   getConfidenceClass(confidence) {

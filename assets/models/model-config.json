@@ -1,20 +1,31 @@
 {
+  "clipModel": "Xenova/clip-vit-base-patch32",
+  "quantization": "q8",
+  "confidenceThreshold": 0.15,
+  "version": "2.0",
+  "description": "FashionCLIP zero-shot classification for garment type and pattern, with algorithmic color detection via colorthief + nearest-color",
+  "architecture": {
+    "type": "clip-zero-shot",
+    "colorMethod": "algorithmic-colorthief",
+    "modelSize": "~150MB quantized (q8)",
+    "expectedInference": "500-800ms total (type + pattern + color in parallel)"
+  },
+  "garmentTypes": [
+    "shirt", "pants", "dress", "jacket", "suit", "skirt",
+    "sweater", "coat", "blouse", "vest", "hoodie", "t-shirt",
+    "shorts", "uniform", "tie", "scarf"
+  ],
+  "patterns": [
+    "solid", "striped", "plaid", "floral", "polka dot",
+    "geometric", "paisley", "herringbone", "denim", "camouflage"
+  ],
   "models": {
     "clothing_classifier": {
       "filename": "mobilenet-clothing.onnx",
       "version": "1.0",
       "type": "classification",
-      "inputShape": [1, 3, 224, 224],
-      "inputName": "input",
-      "outputName": "output",
-      "labels": ["shirt", "pants", "dress", "jacket", "suit", "coat", "other"],
-      "preprocessing": {
-        "resize": [224, 224],
-        "normalize": {
-          "mean": [0.485, 0.456, 0.406],
-          "std": [0.229, 0.224, 0.225]
-        }
-      }
+      "status": "deprecated",
+      "note": "Replaced by CLIP zero-shot classification. Kept for reference."
     }
   }
 }
