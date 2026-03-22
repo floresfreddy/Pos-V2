@@ -1,4 +1,4 @@
-// Order management functionality
+// Order management functionality (uses unified ticket model)
 class OrderManager {
   constructor() {
     this.orders = [];
@@ -12,7 +12,7 @@ class OrderManager {
 
   async loadOrders(filters = {}) {
     try {
-      this.orders = await window.api.orders.getAll(filters);
+      this.orders = await window.api.tickets.getAll(filters);
     } catch (error) {
       console.error('Error loading orders:', error);
       alert('Failed to load orders');
@@ -77,7 +77,7 @@ class OrderManager {
 
   async viewOrder(id) {
     try {
-      const order = await window.api.orders.getById(id);
+      const order = await window.api.tickets.getById(id);
       this.showOrderModal(order);
     } catch (error) {
       console.error('Error loading order:', error);
@@ -196,7 +196,7 @@ class OrderManager {
     const newStatus = document.getElementById('new-status').value;
 
     try {
-      await window.api.orders.updateStatus(id, newStatus);
+      await window.api.tickets.updateStatus(id, newStatus);
       this.closeStatusModal();
       await this.loadOrders({ status: this.currentFilter || undefined });
       this.render();

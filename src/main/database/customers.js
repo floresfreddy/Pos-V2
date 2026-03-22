@@ -85,11 +85,9 @@ class CustomerService {
   getCustomerOrders(customerId) {
     const db = getDatabase();
     const stmt = db.prepare(`
-      SELECT t.*, o.order_number, o.status as order_status
-      FROM tickets t
-      LEFT JOIN orders o ON t.id = o.ticket_id
-      WHERE t.customer_id = ?
-      ORDER BY t.created_at DESC
+      SELECT * FROM tickets
+      WHERE customer_id = ?
+      ORDER BY created_at DESC
     `);
 
     return stmt.all(customerId);

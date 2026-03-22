@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('api', {
     search: (query) => ipcRenderer.invoke('customer:search', query)
   },
 
-  // Ticket API
+  // Ticket API (unified ticket + order)
   tickets: {
     create: (customerId) => ipcRenderer.invoke('ticket:create', customerId),
     getById: (id) => ipcRenderer.invoke('ticket:get-by-id', id),
@@ -21,15 +21,11 @@ contextBridge.exposeInMainWorld('api', {
     updateItem: (item) => ipcRenderer.invoke('ticket:update-item', item),
     deleteItem: (id) => ipcRenderer.invoke('ticket:delete-item', id),
     finalize: (id) => ipcRenderer.invoke('ticket:finalize', id),
-    getDraft: () => ipcRenderer.invoke('ticket:get-draft')
-  },
-
-  // Order API
-  orders: {
-    getAll: (filters) => ipcRenderer.invoke('order:get-all', filters),
-    getById: (id) => ipcRenderer.invoke('order:get-by-id', id),
-    updateStatus: (id, status) => ipcRenderer.invoke('order:update-status', id, status),
-    update: (order) => ipcRenderer.invoke('order:update', order)
+    getDraft: () => ipcRenderer.invoke('ticket:get-draft'),
+    // Order-related (formerly separate orders API)
+    getAll: (filters) => ipcRenderer.invoke('ticket:get-all', filters),
+    updateStatus: (id, status) => ipcRenderer.invoke('ticket:update-status', id, status),
+    update: (ticket) => ipcRenderer.invoke('ticket:update', ticket)
   },
 
   // Settings API

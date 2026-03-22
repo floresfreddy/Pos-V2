@@ -29,13 +29,18 @@ function createTables() {
     )
   `);
 
-  // Tickets table
+  // Unified tickets table (merged ticket + order)
+  // Status flow: draft → pending → processing → ready → out_for_delivery → delivered → completed
   db.exec(`
     CREATE TABLE IF NOT EXISTS tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       customer_id INTEGER NOT NULL,
+      order_number TEXT UNIQUE,
       status TEXT NOT NULL DEFAULT 'draft',
       total_price REAL DEFAULT 0,
+      scheduled_delivery DATETIME,
+      actual_delivery DATETIME,
+      delivery_notes TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       finalized_at DATETIME,
@@ -57,22 +62,6 @@ function createTables() {
       image_url TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
-    )
-  `);
-
-  // Orders table
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS orders (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ticket_id INTEGER NOT NULL UNIQUE,
-      order_number TEXT NOT NULL UNIQUE,
-      status TEXT NOT NULL DEFAULT 'pending',
-      scheduled_delivery DATETIME,
-      actual_delivery DATETIME,
-      delivery_notes TEXT,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (ticket_id) REFERENCES tickets(id)
     )
   `);
 
@@ -123,14 +112,66 @@ function createTables() {
     CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(last_name, first_name);
     CREATE INDEX IF NOT EXISTS idx_tickets_customer ON tickets(customer_id);
     CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status);
+    CREATE INDEX IF NOT EXISTS idx_tickets_order_number ON tickets(order_number);
     CREATE INDEX IF NOT EXISTS idx_clothing_items_ticket ON clothing_items(ticket_id);
-    CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
-    CREATE INDEX IF NOT EXISTS idx_orders_number ON orders(order_number);
     CREATE INDEX IF NOT EXISTS idx_training_corrections_date ON training_corrections(created_at);
     CREATE INDEX IF NOT EXISTS idx_training_corrections_corrected ON training_corrections(was_corrected);
   `);
 
+  // Migrate existing data: if old orders table exists, merge data into tickets
+  migrateOrdersToTickets();
+
   console.log('Database tables created successfully');
+}
+
+function migrateOrdersToTickets() {
+  // Check if old orders table exists
+  const tableCheck = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='orders'"
+  );
+  const ordersTable = tableCheck.get();
+
+  if (!ordersTable) return;
+
+  // Check if tickets table already has order_number column populated
+  const migrationCheck = db.prepare(
+    "SELECT COUNT(*) as count FROM tickets WHERE order_number IS NOT NULL"
+  );
+  const alreadyMigrated = migrationCheck.get();
+
+  // Migrate order data into tickets
+  const orders = db.prepare('SELECT * FROM orders').all();
+
+  if (orders.length > 0 && alreadyMigrated.count === 0) {
+    const updateStmt = db.prepare(`
+      UPDATE tickets
+      SET order_number = ?, status = ?, scheduled_delivery = ?,
+          actual_delivery = ?, delivery_notes = ?
+      WHERE id = ?
+    `);
+
+    const migrate = db.transaction(() => {
+      for (const order of orders) {
+        updateStmt.run(
+          order.order_number,
+          order.status,
+          order.scheduled_delivery,
+          order.actual_delivery,
+          order.delivery_notes,
+          order.ticket_id
+        );
+      }
+    });
+
+    migrate();
+    console.log(`Migrated ${orders.length} orders into tickets table`);
+  }
+
+  // Drop the old orders table
+  db.exec('DROP TABLE IF EXISTS orders');
+  db.exec('DROP INDEX IF EXISTS idx_orders_status');
+  db.exec('DROP INDEX IF EXISTS idx_orders_number');
+  console.log('Dropped legacy orders table');
 }
 
 function initializeDefaultSettings() {
