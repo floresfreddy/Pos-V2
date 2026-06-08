@@ -67,6 +67,10 @@ function createTables() {
       ticket_id INTEGER NOT NULL UNIQUE,
       order_number TEXT NOT NULL UNIQUE,
       status TEXT NOT NULL DEFAULT 'pending',
+      subtotal REAL DEFAULT 0,
+      tax_rate REAL DEFAULT 0,
+      tax_amount REAL DEFAULT 0,
+      total REAL DEFAULT 0,
       scheduled_delivery DATETIME,
       actual_delivery DATETIME,
       delivery_notes TEXT,
@@ -133,6 +137,40 @@ function createTables() {
   console.log('Database tables created successfully');
 }
 
+/**
+ * Apply schema migrations for databases created before newer columns existed.
+ * New databases already have these columns from createTables(), so this is a
+ * no-op for them.
+ */
+function runMigrations() {
+  const orderColumns = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+  const toAdd = [
+    ['subtotal', 'REAL DEFAULT 0'],
+    ['tax_rate', 'REAL DEFAULT 0'],
+    ['tax_amount', 'REAL DEFAULT 0'],
+    ['total', 'REAL DEFAULT 0']
+  ].filter(([name]) => !orderColumns.includes(name));
+
+  if (toAdd.length === 0) {
+    return;
+  }
+
+  const migrate = db.transaction(() => {
+    for (const [name, def] of toAdd) {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${def}`);
+    }
+    // Backfill legacy orders from their ticket subtotal (no tax recorded)
+    db.exec(`
+      UPDATE orders
+      SET subtotal = COALESCE((SELECT total_price FROM tickets WHERE tickets.id = orders.ticket_id), 0),
+          total = COALESCE((SELECT total_price FROM tickets WHERE tickets.id = orders.ticket_id), 0)
+    `);
+  });
+
+  migrate();
+  console.log('Database migrations applied:', toAdd.map(([name]) => name).join(', '));
+}
+
 function initializeDefaultSettings() {
   const defaultSettings = {
     'pricing.tax_rate': '0.08',
@@ -171,6 +209,9 @@ async function initializeDatabase() {
 
     // Create tables
     createTables();
+
+    // Apply migrations for pre-existing databases
+    runMigrations();
 
     // Initialize default settings
     initializeDefaultSettings();

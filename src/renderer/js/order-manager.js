@@ -53,7 +53,7 @@ class OrderManager {
               <td>${escapeHtml(order.order_number)}</td>
               <td>${escapeHtml(order.first_name)} ${escapeHtml(order.last_name)}</td>
               <td>${escapeHtml(order.phone)}</td>
-              <td>$${order.total_price.toFixed(2)}</td>
+              <td>$${Number(order.total ?? order.total_price ?? 0).toFixed(2)}</td>
               <td><span class="badge badge-${escapeHtml(order.status)}">${this.formatStatus(order.status)}</span></td>
               <td>${new Date(order.created_at).toLocaleDateString()}</td>
               <td>
@@ -128,7 +128,9 @@ class OrderManager {
           </div>
 
           <div class="mb-20">
-            <strong>Total:</strong> $${order.total_price.toFixed(2)}
+            <strong>Subtotal:</strong> $${Number(order.subtotal ?? order.total_price ?? 0).toFixed(2)}<br>
+            <strong>Tax (${(Number(order.tax_rate ?? 0) * 100).toFixed(2)}%):</strong> $${Number(order.tax_amount ?? 0).toFixed(2)}<br>
+            <strong>Total:</strong> $${Number(order.total ?? order.total_price ?? 0).toFixed(2)}
           </div>
 
           ${order.delivery_notes ? `

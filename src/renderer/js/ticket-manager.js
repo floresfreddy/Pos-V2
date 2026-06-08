@@ -8,9 +8,12 @@ class TicketManager {
     this.capturedImageData = null;
     this.currentImagePath = null;
     this.lastAIPredictions = null; // Store AI predictions for training data
+    this.taxRate = 0; // Loaded from settings; applied to ticket totals
   }
 
   async init() {
+    await this.loadTaxRate();
+
     // Check if there's a draft ticket
     const draft = await window.api.tickets.getDraft();
     if (draft) {
@@ -239,8 +242,10 @@ class TicketManager {
         <h2 class="card-title">Items in Ticket</h2>
         <div id="ticket-items"></div>
         <div class="flex-between mt-20">
-          <div>
-            <strong>Total: $<span id="ticket-total">0.00</span></strong>
+          <div class="ticket-totals">
+            <div>Subtotal: $<span id="ticket-subtotal">0.00</span></div>
+            <div>Tax (<span id="ticket-tax-rate">0</span>%): $<span id="ticket-tax">0.00</span></div>
+            <div><strong>Total: $<span id="ticket-total">0.00</span></strong></div>
           </div>
           <div>
             <button class="btn btn-success" onclick="ticketManager.finalizeTicket()" ${this.items.length === 0 ? 'disabled' : ''}>Finalize Ticket</button>
@@ -267,6 +272,16 @@ class TicketManager {
     this.initializeVoice();
 
     this.renderItems();
+    this.updateTotal();
+  }
+
+  async loadTaxRate() {
+    try {
+      this.taxRate = parseFloat(await window.api.settings.get('pricing.tax_rate')) || 0;
+    } catch (error) {
+      console.error('Error loading tax rate:', error);
+      this.taxRate = 0;
+    }
   }
 
   async getPrice(type) {
@@ -419,7 +434,26 @@ class TicketManager {
   }
 
   updateTotal() {
-    const total = this.items.reduce((sum, item) => sum + item.price, 0);
+    const subtotal = this.items.reduce((sum, item) => sum + item.price, 0);
+    const taxRate = this.taxRate || 0;
+    const tax = Math.round((subtotal * taxRate + Number.EPSILON) * 100) / 100;
+    const total = Math.round((subtotal + tax + Number.EPSILON) * 100) / 100;
+
+    const subtotalElement = document.getElementById('ticket-subtotal');
+    if (subtotalElement) {
+      subtotalElement.textContent = subtotal.toFixed(2);
+    }
+
+    const taxRateElement = document.getElementById('ticket-tax-rate');
+    if (taxRateElement) {
+      taxRateElement.textContent = (taxRate * 100).toFixed(2);
+    }
+
+    const taxElement = document.getElementById('ticket-tax');
+    if (taxElement) {
+      taxElement.textContent = tax.toFixed(2);
+    }
+
     const totalElement = document.getElementById('ticket-total');
     if (totalElement) {
       totalElement.textContent = total.toFixed(2);

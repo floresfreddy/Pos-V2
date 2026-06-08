@@ -119,20 +119,39 @@ class OrderService {
 
   getStatistics(dateFrom, dateTo) {
     const db = getDatabase();
-    const stmt = db.prepare(`
+    const from = dateFrom || '1970-01-01';
+    const to = dateTo || '2099-12-31';
+
+    // Overall totals across the period (single row)
+    const overall = db
+      .prepare(
+        `
       SELECT
         COUNT(*) as total_orders,
-        SUM(t.total_price) as total_revenue,
-        AVG(t.total_price) as average_order_value,
-        status,
-        COUNT(status) as status_count
-      FROM orders o
-      JOIN tickets t ON o.ticket_id = t.id
-      WHERE o.created_at >= ? AND o.created_at <= ?
-      GROUP BY status
-    `);
+        COALESCE(SUM(total), 0) as total_revenue,
+        COALESCE(AVG(total), 0) as average_order_value
+      FROM orders
+      WHERE created_at >= ? AND created_at <= ?
+    `
+      )
+      .get(from, to);
 
-    return stmt.all(dateFrom || '1970-01-01', dateTo || '2099-12-31');
+    // Per-status breakdown
+    const byStatus = db
+      .prepare(
+        `
+      SELECT
+        status,
+        COUNT(*) as count,
+        COALESCE(SUM(total), 0) as revenue
+      FROM orders
+      WHERE created_at >= ? AND created_at <= ?
+      GROUP BY status
+    `
+      )
+      .all(from, to);
+
+    return { ...overall, byStatus };
   }
 }
 
