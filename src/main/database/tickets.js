@@ -1,4 +1,10 @@
 const { getDatabase } = require('./db');
+const settingsService = require('./settings');
+
+// Round a money value to 2 decimal places, avoiding binary float drift
+function roundMoney(value) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
 
 class TicketService {
   create(customerId) {
@@ -153,27 +159,56 @@ class TicketService {
   finalize(ticketId) {
     const db = getDatabase();
 
-    // Update ticket status
+    const subtotalStmt = db.prepare(
+      'SELECT COALESCE(SUM(price), 0) AS subtotal FROM clothing_items WHERE ticket_id = ?'
+    );
+
     const ticketStmt = db.prepare(`
       UPDATE tickets
-      SET status = 'finalized', finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      SET status = 'finalized', total_price = ?, finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
 
-    ticketStmt.run(ticketId);
-
-    // Generate order number
-    const orderNumber = this.generateOrderNumber();
-
-    // Create order
     const orderStmt = db.prepare(`
-      INSERT INTO orders (ticket_id, order_number, status)
-      VALUES (?, ?, 'pending')
+      INSERT INTO orders (ticket_id, order_number, status, subtotal, tax_rate, tax_amount, total)
+      VALUES (?, ?, 'pending', ?, ?, ?, ?)
     `);
 
-    orderStmt.run(ticketId, orderNumber);
+    // Finalize the ticket and create its order atomically so a failure in
+    // either step (e.g. a duplicate order_number) rolls back both. The tax
+    // rate is snapshotted onto the order so historical totals don't change
+    // when the configured rate later changes.
+    const finalizeTxn = db.transaction((id) => {
+      const subtotal = roundMoney(subtotalStmt.get(id).subtotal || 0);
+      const taxRate = parseFloat(settingsService.get('pricing.tax_rate')) || 0;
+      const taxAmount = roundMoney(subtotal * taxRate);
+      const total = roundMoney(subtotal + taxAmount);
+
+      ticketStmt.run(subtotal, id);
+      const orderNumber = this.generateOrderNumber();
+      orderStmt.run(id, orderNumber, subtotal, taxRate, taxAmount, total);
+    });
+
+    finalizeTxn(ticketId);
 
     return this.getById(ticketId);
+  }
+
+  delete(ticketId) {
+    const db = getDatabase();
+
+    // Only allow deleting tickets that haven't been finalized into an order
+    const ticket = db.prepare('SELECT status FROM tickets WHERE id = ?').get(ticketId);
+    if (!ticket) {
+      return { success: true };
+    }
+    if (ticket.status !== 'draft') {
+      throw new Error('Cannot delete a finalized ticket.');
+    }
+
+    // clothing_items are removed automatically via ON DELETE CASCADE
+    db.prepare('DELETE FROM tickets WHERE id = ?').run(ticketId);
+    return { success: true };
   }
 
   generateOrderNumber() {

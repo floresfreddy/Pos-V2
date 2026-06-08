@@ -8,9 +8,12 @@ class TicketManager {
     this.capturedImageData = null;
     this.currentImagePath = null;
     this.lastAIPredictions = null; // Store AI predictions for training data
+    this.taxRate = 0; // Loaded from settings; applied to ticket totals
   }
 
   async init() {
+    await this.loadTaxRate();
+
     // Check if there's a draft ticket
     const draft = await window.api.tickets.getDraft();
     if (draft) {
@@ -62,8 +65,8 @@ class TicketManager {
         <tbody>
           ${customers.map(customer => `
             <tr>
-              <td>${customer.first_name} ${customer.last_name}</td>
-              <td>${customer.phone}</td>
+              <td>${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</td>
+              <td>${escapeHtml(customer.phone)}</td>
               <td>
                 <button class="btn" onclick="ticketManager.selectCustomer(${customer.id})">Select</button>
               </td>
@@ -159,8 +162,8 @@ class TicketManager {
       <div class="card">
         <div class="flex-between mb-20">
           <div>
-            <h2 class="card-title">Ticket for ${this.selectedCustomer.first_name} ${this.selectedCustomer.last_name}</h2>
-            <p>Phone: ${this.selectedCustomer.phone}</p>
+            <h2 class="card-title">Ticket for ${escapeHtml(this.selectedCustomer.first_name)} ${escapeHtml(this.selectedCustomer.last_name)}</h2>
+            <p>Phone: ${escapeHtml(this.selectedCustomer.phone)}</p>
           </div>
           <div>
             <button class="btn btn-danger" onclick="ticketManager.cancelTicket()">Cancel Ticket</button>
@@ -239,8 +242,10 @@ class TicketManager {
         <h2 class="card-title">Items in Ticket</h2>
         <div id="ticket-items"></div>
         <div class="flex-between mt-20">
-          <div>
-            <strong>Total: $<span id="ticket-total">0.00</span></strong>
+          <div class="ticket-totals">
+            <div>Subtotal: $<span id="ticket-subtotal">0.00</span></div>
+            <div>Tax (<span id="ticket-tax-rate">0</span>%): $<span id="ticket-tax">0.00</span></div>
+            <div><strong>Total: $<span id="ticket-total">0.00</span></strong></div>
           </div>
           <div>
             <button class="btn btn-success" onclick="ticketManager.finalizeTicket()" ${this.items.length === 0 ? 'disabled' : ''}>Finalize Ticket</button>
@@ -267,6 +272,16 @@ class TicketManager {
     this.initializeVoice();
 
     this.renderItems();
+    this.updateTotal();
+  }
+
+  async loadTaxRate() {
+    try {
+      this.taxRate = parseFloat(await window.api.settings.get('pricing.tax_rate')) || 0;
+    } catch (error) {
+      console.error('Error loading tax rate:', error);
+      this.taxRate = 0;
+    }
   }
 
   async getPrice(type) {
@@ -385,10 +400,10 @@ class TicketManager {
         <tbody>
           ${this.items.map(item => `
             <tr>
-              <td>${item.type}</td>
-              <td>${item.color}</td>
-              <td>${item.pattern}</td>
-              <td>${item.material || '-'}</td>
+              <td>${escapeHtml(item.type)}</td>
+              <td>${escapeHtml(item.color)}</td>
+              <td>${escapeHtml(item.pattern)}</td>
+              <td>${item.material ? escapeHtml(item.material) : '-'}</td>
               <td>$${item.price.toFixed(2)}</td>
               <td>
                 <button class="btn btn-danger" onclick="ticketManager.deleteItem(${item.id})">Delete</button>
@@ -419,7 +434,26 @@ class TicketManager {
   }
 
   updateTotal() {
-    const total = this.items.reduce((sum, item) => sum + item.price, 0);
+    const subtotal = this.items.reduce((sum, item) => sum + item.price, 0);
+    const taxRate = this.taxRate || 0;
+    const tax = Math.round((subtotal * taxRate + Number.EPSILON) * 100) / 100;
+    const total = Math.round((subtotal + tax + Number.EPSILON) * 100) / 100;
+
+    const subtotalElement = document.getElementById('ticket-subtotal');
+    if (subtotalElement) {
+      subtotalElement.textContent = subtotal.toFixed(2);
+    }
+
+    const taxRateElement = document.getElementById('ticket-tax-rate');
+    if (taxRateElement) {
+      taxRateElement.textContent = (taxRate * 100).toFixed(2);
+    }
+
+    const taxElement = document.getElementById('ticket-tax');
+    if (taxElement) {
+      taxElement.textContent = tax.toFixed(2);
+    }
+
     const totalElement = document.getElementById('ticket-total');
     if (totalElement) {
       totalElement.textContent = total.toFixed(2);
@@ -451,15 +485,23 @@ class TicketManager {
       return;
     }
 
-    // Delete all items
-    for (const item of this.items) {
-      await window.api.tickets.deleteItem(item.id);
+    try {
+      // Deleting the draft ticket cascades to its items, so it isn't left
+      // behind as a stale draft that the next ticket would resume.
+      if (this.currentTicket) {
+        await window.api.tickets.delete(this.currentTicket.id);
+      }
+    } catch (error) {
+      console.error('Error cancelling ticket:', error);
     }
 
     // Stop camera if active
     if (this.cameraActive) {
       window.cameraManager.stopCamera();
     }
+
+    this.currentTicket = null;
+    this.items = [];
 
     app.navigate('home');
   }
@@ -729,8 +771,8 @@ class TicketManager {
         <div class="alternative-buttons">
           ${alternatives.slice(0, 2).map(alt => `
             <button type="button" class="btn-small btn-secondary"
-                    onclick="ticketManager.selectAlternative('${alt.value}')">
-              ${alt.value} (${(alt.confidence * 100).toFixed(0)}%)
+                    onclick="ticketManager.selectAlternative('${escapeHtml(alt.value)}')">
+              ${escapeHtml(alt.value)} (${(alt.confidence * 100).toFixed(0)}%)
             </button>
           `).join('')}
         </div>
@@ -766,7 +808,7 @@ class TicketManager {
 
     const errorHTML = `
       <div class="ai-error-banner">
-        ⚠ AI analysis unavailable: ${message}. Please enter details manually.
+        ⚠ AI analysis unavailable: ${escapeHtml(message)}. Please enter details manually.
       </div>
     `;
     itemForm.parentElement.insertAdjacentHTML('afterbegin', errorHTML);

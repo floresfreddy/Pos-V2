@@ -77,7 +77,7 @@ class TrainingService {
     try {
       const db = getDatabase();
       const since = options.since || '2020-01-01';
-      const limit = options.limit || null;
+      const limit = options.limit ? parseInt(options.limit, 10) : null;
 
       let query = `
         SELECT * FROM training_corrections
@@ -85,12 +85,14 @@ class TrainingService {
         ORDER BY created_at DESC
       `;
 
+      const params = [since];
       if (limit) {
-        query += ` LIMIT ${limit}`;
+        query += ' LIMIT ?';
+        params.push(limit);
       }
 
       const stmt = db.prepare(query);
-      const corrections = stmt.all(since);
+      const corrections = stmt.all(...params);
 
       // Convert to JSONL format
       const jsonl = corrections
@@ -143,6 +145,7 @@ class TrainingService {
   getAccuracyStats(days = 30) {
     try {
       const db = getDatabase();
+      const sinceModifier = `-${parseInt(days, 10)} days`;
 
       const stats = db
         .prepare(
@@ -155,10 +158,10 @@ class TrainingService {
           MIN(created_at) as first_prediction,
           MAX(created_at) as last_prediction
         FROM training_corrections
-        WHERE created_at >= date('now', '-${days} days')
+        WHERE created_at >= date('now', ?)
       `
         )
-        .get();
+        .get(sinceModifier);
 
       // Calculate per-type accuracy
       const perTypeStats = db
@@ -170,12 +173,12 @@ class TrainingService {
           SUM(CASE WHEN was_corrected = 0 THEN 1 ELSE 0 END) as correct,
           AVG(ai_type_confidence) as avg_confidence
         FROM training_corrections
-        WHERE created_at >= date('now', '-${days} days')
+        WHERE created_at >= date('now', ?)
         GROUP BY actual_type
         ORDER BY total DESC
       `
         )
-        .all();
+        .all(sinceModifier);
 
       const accuracy = stats.total > 0 ? stats.correct / stats.total : 0;
 
@@ -250,10 +253,10 @@ class TrainingService {
         .prepare(
           `
         DELETE FROM training_corrections
-        WHERE created_at < date('now', '-${days} days')
+        WHERE created_at < date('now', ?)
       `
         )
-        .run();
+        .run(`-${parseInt(days, 10)} days`);
 
       console.log(`[Training Service] Cleaned up ${result.changes} old records`);
       return result.changes;

@@ -12,12 +12,9 @@ class SettingsManager {
 
   async loadCameraDevices() {
     try {
-      // Initialize camera manager if not already done
-      if (!window.cameraManager) {
-        await window.cameraManager.init();
-      } else {
-        await window.cameraManager.loadDevices();
-      }
+      // Enumerate available cameras (cameraManager is always defined as a
+      // global; loadDevices() handles the permission prompt + enumeration)
+      await window.cameraManager.loadDevices();
 
       const devices = window.cameraManager.getDevices();
       const selectElement = document.getElementById('camera-device');
@@ -27,7 +24,7 @@ class SettingsManager {
           selectElement.innerHTML = '<option value="">No cameras found</option>';
         } else {
           selectElement.innerHTML = devices.map((device, index) =>
-            `<option value="${device.deviceId}">${device.label || `Camera ${index + 1}`}</option>`
+            `<option value="${escapeHtml(device.deviceId)}">${device.label ? escapeHtml(device.label) : `Camera ${index + 1}`}</option>`
           ).join('');
 
           // Select saved device if available

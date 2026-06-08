@@ -118,6 +118,15 @@ function registerIPCHandlers() {
     }
   });
 
+  ipcMain.handle('ticket:delete', async (event, id) => {
+    try {
+      return ticketService.delete(id);
+    } catch (error) {
+      console.error('Error deleting ticket:', error);
+      throw error;
+    }
+  });
+
   ipcMain.handle('ticket:finalize', async (event, id) => {
     try {
       return ticketService.finalize(id);

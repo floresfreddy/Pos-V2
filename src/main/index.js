@@ -1,7 +1,8 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
-const { initializeDatabase } = require('./database/db');
+const { initializeDatabase, closeDatabase } = require('./database/db');
 const { registerIPCHandlers } = require('./ipc-handlers');
+const aiService = require('./services/ai-service');
 
 let mainWindow = null;
 const isDev = process.argv.includes('--dev');
@@ -63,6 +64,16 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
+  }
+});
+
+// Release native resources (ONNX sessions, SQLite handle) before exit
+app.on('will-quit', async () => {
+  try {
+    await aiService.cleanup();
+    closeDatabase();
+  } catch (error) {
+    console.error('Error during shutdown cleanup:', error);
   }
 });
 
