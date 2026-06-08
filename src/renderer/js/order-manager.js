@@ -50,11 +50,11 @@ class OrderManager {
         <tbody>
           ${this.orders.map(order => `
             <tr>
-              <td>${order.order_number}</td>
-              <td>${order.first_name} ${order.last_name}</td>
-              <td>${order.phone}</td>
+              <td>${escapeHtml(order.order_number)}</td>
+              <td>${escapeHtml(order.first_name)} ${escapeHtml(order.last_name)}</td>
+              <td>${escapeHtml(order.phone)}</td>
               <td>$${order.total_price.toFixed(2)}</td>
-              <td><span class="badge badge-${order.status}">${this.formatStatus(order.status)}</span></td>
+              <td><span class="badge badge-${escapeHtml(order.status)}">${this.formatStatus(order.status)}</span></td>
               <td>${new Date(order.created_at).toLocaleDateString()}</td>
               <td>
                 <button class="btn btn-secondary" onclick="orderManager.viewOrder(${order.id})">View</button>
@@ -89,13 +89,13 @@ class OrderManager {
     const modalHtml = `
       <div class="modal active" id="order-modal">
         <div class="modal-content" style="max-width: 700px;">
-          <div class="modal-header">Order ${order.order_number}</div>
+          <div class="modal-header">Order ${escapeHtml(order.order_number)}</div>
 
           <div class="mb-20">
-            <strong>Customer:</strong> ${order.first_name} ${order.last_name}<br>
-            <strong>Phone:</strong> ${order.phone}<br>
-            <strong>Address:</strong> ${order.address || 'N/A'}<br>
-            <strong>Status:</strong> <span class="badge badge-${order.status}">${this.formatStatus(order.status)}</span><br>
+            <strong>Customer:</strong> ${escapeHtml(order.first_name)} ${escapeHtml(order.last_name)}<br>
+            <strong>Phone:</strong> ${escapeHtml(order.phone)}<br>
+            <strong>Address:</strong> ${order.address ? escapeHtml(order.address) : 'N/A'}<br>
+            <strong>Status:</strong> <span class="badge badge-${escapeHtml(order.status)}">${this.formatStatus(order.status)}</span><br>
             <strong>Created:</strong> ${new Date(order.created_at).toLocaleString()}<br>
             ${order.scheduled_delivery ? `<strong>Scheduled Delivery:</strong> ${new Date(order.scheduled_delivery).toLocaleString()}<br>` : ''}
             ${order.actual_delivery ? `<strong>Delivered:</strong> ${new Date(order.actual_delivery).toLocaleString()}<br>` : ''}
@@ -116,10 +116,10 @@ class OrderManager {
               <tbody>
                 ${order.items.map(item => `
                   <tr>
-                    <td>${item.type}</td>
-                    <td>${item.color}</td>
-                    <td>${item.pattern}</td>
-                    <td>${item.material || '-'}</td>
+                    <td>${escapeHtml(item.type)}</td>
+                    <td>${escapeHtml(item.color)}</td>
+                    <td>${escapeHtml(item.pattern)}</td>
+                    <td>${item.material ? escapeHtml(item.material) : '-'}</td>
                     <td>$${item.price.toFixed(2)}</td>
                   </tr>
                 `).join('')}
@@ -134,7 +134,7 @@ class OrderManager {
           ${order.delivery_notes ? `
             <div class="mb-20">
               <strong>Delivery Notes:</strong><br>
-              ${order.delivery_notes}
+              ${escapeHtml(order.delivery_notes)}
             </div>
           ` : ''}
 

@@ -153,27 +153,45 @@ class TicketService {
   finalize(ticketId) {
     const db = getDatabase();
 
-    // Update ticket status
     const ticketStmt = db.prepare(`
       UPDATE tickets
       SET status = 'finalized', finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
 
-    ticketStmt.run(ticketId);
-
-    // Generate order number
-    const orderNumber = this.generateOrderNumber();
-
-    // Create order
     const orderStmt = db.prepare(`
       INSERT INTO orders (ticket_id, order_number, status)
       VALUES (?, ?, 'pending')
     `);
 
-    orderStmt.run(ticketId, orderNumber);
+    // Finalize the ticket and create its order atomically so a failure in
+    // either step (e.g. a duplicate order_number) rolls back both.
+    const finalizeTxn = db.transaction((id) => {
+      ticketStmt.run(id);
+      const orderNumber = this.generateOrderNumber();
+      orderStmt.run(id, orderNumber);
+    });
+
+    finalizeTxn(ticketId);
 
     return this.getById(ticketId);
+  }
+
+  delete(ticketId) {
+    const db = getDatabase();
+
+    // Only allow deleting tickets that haven't been finalized into an order
+    const ticket = db.prepare('SELECT status FROM tickets WHERE id = ?').get(ticketId);
+    if (!ticket) {
+      return { success: true };
+    }
+    if (ticket.status !== 'draft') {
+      throw new Error('Cannot delete a finalized ticket.');
+    }
+
+    // clothing_items are removed automatically via ON DELETE CASCADE
+    db.prepare('DELETE FROM tickets WHERE id = ?').run(ticketId);
+    return { success: true };
   }
 
   generateOrderNumber() {

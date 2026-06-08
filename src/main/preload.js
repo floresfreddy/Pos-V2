@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
     updateItem: (item) => ipcRenderer.invoke('ticket:update-item', item),
     deleteItem: (id) => ipcRenderer.invoke('ticket:delete-item', id),
     finalize: (id) => ipcRenderer.invoke('ticket:finalize', id),
+    delete: (id) => ipcRenderer.invoke('ticket:delete', id),
     getDraft: () => ipcRenderer.invoke('ticket:get-draft')
   },
 
@@ -39,19 +40,8 @@ contextBridge.exposeInMainWorld('api', {
     set: (key, value) => ipcRenderer.invoke('settings:set', key, value)
   },
 
-  // Camera API (to be implemented)
-  camera: {
-    start: (deviceId) => ipcRenderer.invoke('camera:start', deviceId),
-    stop: () => ipcRenderer.invoke('camera:stop'),
-    capture: () => ipcRenderer.invoke('camera:capture'),
-    getDevices: () => ipcRenderer.invoke('camera:get-devices')
-  },
-
-  // Voice API (to be implemented)
-  voice: {
-    startListening: (field) => ipcRenderer.invoke('voice:start-listening', field),
-    stopListening: () => ipcRenderer.invoke('voice:stop-listening')
-  },
+  // Note: camera and voice run entirely in the renderer via the Web APIs
+  // (see camera-manager.js / voice-manager.js), so they have no IPC surface.
 
   // AI API
   ai: {
@@ -72,9 +62,5 @@ contextBridge.exposeInMainWorld('api', {
     export: (options) => ipcRenderer.invoke('training:export', options),
     getStats: (days) => ipcRenderer.invoke('training:get-stats', days),
     getRecentCorrections: (limit) => ipcRenderer.invoke('training:get-recent-corrections', limit)
-  },
-
-  // Navigation
-  navigate: (page) => ipcRenderer.send('navigate', page),
-  onNavigate: (callback) => ipcRenderer.on('navigate', (event, page) => callback(page))
+  }
 });

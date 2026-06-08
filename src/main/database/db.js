@@ -162,7 +162,9 @@ async function initializeDatabase() {
     const dbPath = getDatabasePath();
     console.log('Database path:', dbPath);
 
-    db = new Database(dbPath, { verbose: console.log });
+    // Only log every SQL statement in development
+    const isDev = process.argv.includes('--dev');
+    db = new Database(dbPath, isDev ? { verbose: console.log } : {});
 
     // Enable foreign keys
     db.pragma('foreign_keys = ON');
@@ -187,7 +189,15 @@ function getDatabase() {
   return db;
 }
 
+function closeDatabase() {
+  if (db) {
+    db.close();
+    db = null;
+  }
+}
+
 module.exports = {
   initializeDatabase,
-  getDatabase
+  getDatabase,
+  closeDatabase
 };

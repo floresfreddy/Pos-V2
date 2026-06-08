@@ -55,9 +55,9 @@ class CustomerManager {
         <tbody>
           ${this.customers.map(customer => `
             <tr>
-              <td>${customer.first_name} ${customer.last_name}</td>
-              <td>${customer.phone}</td>
-              <td>${customer.email || '-'}</td>
+              <td>${escapeHtml(customer.first_name)} ${escapeHtml(customer.last_name)}</td>
+              <td>${escapeHtml(customer.phone)}</td>
+              <td>${customer.email ? escapeHtml(customer.email) : '-'}</td>
               <td>
                 <button class="btn btn-secondary" onclick="customerManager.editCustomer(${customer.id})">Edit</button>
                 <button class="btn btn-danger" onclick="customerManager.deleteCustomer(${customer.id})">Delete</button>
@@ -97,27 +97,27 @@ class CustomerManager {
           <form id="customer-form">
             <div class="form-group">
               <label class="form-label">First Name *</label>
-              <input type="text" class="form-input" id="first-name" value="${customer.first_name || ''}" required>
+              <input type="text" class="form-input" id="first-name" value="${escapeHtml(customer.first_name)}" required>
             </div>
             <div class="form-group">
               <label class="form-label">Last Name *</label>
-              <input type="text" class="form-input" id="last-name" value="${customer.last_name || ''}" required>
+              <input type="text" class="form-input" id="last-name" value="${escapeHtml(customer.last_name)}" required>
             </div>
             <div class="form-group">
               <label class="form-label">Phone *</label>
-              <input type="tel" class="form-input" id="phone" value="${customer.phone || ''}" required>
+              <input type="tel" class="form-input" id="phone" value="${escapeHtml(customer.phone)}" required>
             </div>
             <div class="form-group">
               <label class="form-label">Email</label>
-              <input type="email" class="form-input" id="email" value="${customer.email || ''}">
+              <input type="email" class="form-input" id="email" value="${escapeHtml(customer.email)}">
             </div>
             <div class="form-group">
               <label class="form-label">Address</label>
-              <textarea class="form-input" id="address" rows="3">${customer.address || ''}</textarea>
+              <textarea class="form-input" id="address" rows="3">${escapeHtml(customer.address)}</textarea>
             </div>
             <div class="form-group">
               <label class="form-label">Notes</label>
-              <textarea class="form-input" id="notes" rows="3">${customer.notes || ''}</textarea>
+              <textarea class="form-input" id="notes" rows="3">${escapeHtml(customer.notes)}</textarea>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-secondary" onclick="customerManager.closeModal()">Cancel</button>
